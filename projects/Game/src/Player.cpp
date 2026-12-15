@@ -24,6 +24,9 @@ void Player::OnEnable()
     assert(rb != nullptr);
 
     GetComponent<Collider>()->bounciness = 0.0f;
+
+    // 最初のマップを準備
+    MainGame::getInstance()->prepareMap(transform->position);
 }
 
 
@@ -71,6 +74,9 @@ void Player::Update()
     {
         rb->rotation = Quaternion::Euler(0, vAngle, 0);
     }
+
+    // いまの位置で必要なマップを準備
+    MainGame::getInstance()->prepareMap(transform->position);
 }
 
 

@@ -20,6 +20,7 @@
 
 #include <thread>
 #include "MainGame.h"
+#include "MapData.h"
 
 
 using namespace std;
@@ -30,153 +31,30 @@ unique_ptr<UniDx::GameObject> mapObj;
 
 namespace
 {
-    constexpr const char* map_[] = {
-        "#############",
-        "#..E.....C..#",
-        "#...C..E....#",
-        "#.C.E....C..#",
-        "#.......E.C.#",
-        "#.C....E....#",
-        "#.......C...#",
-        "#.E..C...E..#",
-        "#..C....C...#",
-        "#...........#",
-        "#############"
-    };
-    constexpr int mapWidth = 13;
-    constexpr int mapHeight = sizeof(map_) / sizeof(map_[0]);
-}
+    constexpr float mapIntervalX = 22.0f;
+    constexpr float mapIntervalZ = 22.0f;
+    constexpr Vector3 loadingOffsetX(4.0f, 0.0f, 0.0f);
+    constexpr Vector3 loadingOffsetZ(0.0f, 0.0f, 4.0f);
 
-
-void createMap()
-{
-    // マテリアルの作成
-    auto wallMat = std::make_shared<Material>();
-    auto floorMat = std::make_shared<Material>();
-    auto coinMat = std::make_shared<Material>();
-
-    // シェーダを指定してコンパイル
-    wallMat->shader->compile<VertexPNT>(u8"resource/AlbedoShadeSpec.hlsl");
-    floorMat->shader->compile<VertexPNT>(u8"resource/AlbedoShadeSpec.hlsl");
-    floorMat->color = Color(0.85f, 0.8f, 0.85f);
-    coinMat->shader->compile<VertexPN>(u8"resource/ShadeSpec.hlsl");
-    coinMat->color = Color(1.0f, 0.9f, 0.1f);
-
-    // 床テクスチャ作成
-    auto floorTex = std::make_shared<Texture>();
-    floorTex->Load(u8"resource/floor.png");
-    floorMat->AddTexture(std::move(floorTex));
-
-    // 壁テクスチャ作成
-    auto wallTex = std::make_shared<Texture>();
-    wallTex->Load(u8"resource/wall.png");
-    wallMat->AddTexture(std::move(wallTex));
-
-    // 敵テクスチャ作成
-    auto enemyTex = std::make_shared<Texture>();
-    enemyTex->Load(u8"Resource/Pumpkin-Universal_A_Alb.png");
-
-    // マップ作成
-    auto map = make_unique<GameObject>();
-
-    // 床
-    auto rb = make_unique<Rigidbody>();
-    rb->gravityScale = 0;
-    rb->mass = numeric_limits<float>::infinity();
-    auto floor = make_unique<GameObject>(u8"床",
-        CubeRenderer::create<VertexPNT>(floorMat),
-        move(rb),
-        make_unique<AABBCollider>());
-    floor->transform->localScale = Vector3(mapWidth * 2, 2, mapHeight * 2);
-    floor->transform->localPosition = Vector3(0, -1.0f, 0);
-
-    // 親をマップにする
-    Transform::SetParent(move(floor), map->transform);
-
-    // 壁
-    for(int i = 0; i < mapHeight; i++)
+    MainGame::Index2 posToIndex(Vector3 pos)
     {
-        for(int j = mapWidth - 1; j >= 0; j--)
-        {
-            switch(map_[i][j])
-            {
-            case '#':
-            {
-                rb = make_unique<Rigidbody>();
-                rb->gravityScale = 0;
-                rb->mass = numeric_limits<float>::infinity();
-                auto wall = make_unique<GameObject>(u8"壁",
-                    CubeRenderer::create<VertexPNT>(wallMat),
-                    move(rb),
-                    make_unique<AABBCollider>());
-                wall->transform->localScale = Vector3(2, 1, 2);
-                wall->transform->localPosition = Vector3(j * 2 - mapWidth + 1.0f, 0.5f, i * 2 - mapHeight + 1.0f);
-
-                // 親をマップにする
-                Transform::SetParent(move(wall), map->transform);
-            }
-                break;
-            case 'C':
-            {
-                rb = make_unique<Rigidbody>();
-                rb->gravityScale = 0;
-
-                // コインオブジェクトを作成
-                auto coin = make_unique<GameObject>(u8"Coin",
-                    make_unique<GltfModel>(),
-                    move(rb),
-                    make_unique<SphereCollider>(Vector3(0, -0.1f, 0), 0.4f),
-                    make_unique<Coin>()
-                );
-                auto model = coin->GetComponent<GltfModel>();
-                model->Load<VertexPN>(
-                    u8"resource/coin.glb",
-                    coinMat);
-
-                coin->transform->localPosition = Vector3(j * 2 - mapWidth + 1.0f, 1.0f, i * 2 - mapHeight + 1.0f);
-                coin->transform->localScale = Vector3(3, 3, 3);
-
-                // コインの親をマップにする
-                Transform::SetParent(move(coin), map->transform);
-            }
-                break;
-            case 'E':
-            {
-                // 敵オブジェクトを作成
-                auto enemy = make_unique<GameObject>(u8"敵",
-                    make_unique<GltfModel>(),
-                    make_unique<Rigidbody>(),
-                    make_unique<SphereCollider>(Vector3(0, 0.4f, 0), 1.2f)
-                );
-                auto model = enemy->GetComponent<GltfModel>();
-                model->Load<VertexPNT>(
-                    u8"Resource/Pumpkin-carved-lit-a.glb",
-                    u8"Resource/AlbedoShade.hlsl",
-                    enemyTex);
-
-                enemy->transform->localPosition = Vector3(j * 2 - mapWidth + 1.0f, 1.0f, i * 2 - mapHeight + 1.0f);
-                enemy->transform->localScale = Vector3(3, 3, 3);
-
-                // 敵の親をマップにする
-                Transform::SetParent(move(enemy), map->transform);
-            }
-                break;
-            default:
-                break;
-            }
-        }
+        int x = int(std::floor(pos.x / mapIntervalX + 0.5f));
+        int z = int(std::floor(pos.z / mapIntervalZ + 0.5f));
+        return std::make_pair(x, z);
     }
 
-    mapObj = move(map);
+    Vector3 indexToLocalPos(MainGame::Index2 index)
+    {
+        return Vector3(
+            index.first * mapIntervalX,
+            0.0f,
+            index.second * mapIntervalZ);
+    }
 }
 
 
 unique_ptr<UniDx::Scene> MainGame::CreateScene()
 {
-    auto start = std::chrono::system_clock::now(); // 開始時刻を記録
-
-//    std::thread createMapThread(createMap);
-
     // -- プレイヤー --
     auto playerObj = make_unique<GameObject>(u8"プレイヤー",
         make_unique<GltfModel>(),
@@ -234,33 +112,23 @@ unique_ptr<UniDx::Scene> MainGame::CreateScene()
     auto canvas = make_unique<Canvas>();
     canvas->LoadDefaultMaterial(u8"resource");
 
-    // -- マップデータ --
-    auto preMapLoad = std::chrono::system_clock::now(); // マップデータ読み込み待ち前の時間
-
-    createMap();
-
-    auto end = std::chrono::system_clock::now(); // 終了時刻を記録
-
-    // 処理時間を計算（ミリ秒に変換）
-    std::chrono::milliseconds elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(end - start);
-    std::chrono::milliseconds waitMapTime = std::chrono::duration_cast<std::chrono::milliseconds>(end - preMapLoad);
-
-    wostringstream ss;
-    ss << L"合計時間：" << elapsed.count() << L" createMap待ち時間:" << waitMapTime.count() << L"\n";
-    OutputDebugStringW(ss.str().c_str());
+    // マップのルートだけ作成
+    auto mapRootObj = make_unique<GameObject>(u8"マップルート");
+    mapRoot = mapRootObj.get();
 
     // シーンを作って戻す
     return make_unique<Scene>(
 
         make_unique<GameObject>(u8"オブジェクトルート",
             move(playerObj),
-            move(emma),
-            move(mapObj)
+            move(emma)
         ),
+
+        move(mapRootObj),
 
         move(light),
 
-        make_unique<GameObject>(u8"カメラルート", Vector3(0, 3, -5),
+        make_unique<GameObject>(u8"カメラルート", Vector3(0, 4, -4),
             make_unique<Camera>(),
             move(cameraBehaviour)
         ),
@@ -274,6 +142,11 @@ unique_ptr<UniDx::Scene> MainGame::CreateScene()
 }
 
 
+MainGame::MainGame()
+{
+}
+
+
 MainGame::~MainGame()
 {
 }
@@ -283,4 +156,82 @@ void MainGame::AddScore(int n)
 {
     score += n;
     scoreTextMesh->text = ToString(score);
+}
+
+
+void MainGame::prepareMap(Vector3 pos)
+{
+    prepareMap_(pos);
+}
+
+
+void MainGame::prepareMap_(Vector3 pos)
+{
+    // 位置からマップインデクスに
+    auto index = posToIndex(pos);
+
+    // そのインデクスに対応するマップを探す
+    auto it = std::find_if(maps.begin(), maps.end(),
+        [&index](const auto& map)
+        {
+            return map != nullptr && map->getIndex() == index;
+        });
+
+    if(it == maps.end())
+    {
+        // なければ作る
+        auto map = make_unique<MapData>();
+        map->setIndex(index);
+
+        auto mapPtr = map.get();
+
+        // mapsに追加
+        maps.insert(maps.begin(), move(map));
+
+        // プールするサイズを超えたら、最後を削除
+        if(maps.size() > poolMapNum)
+        {
+            // GameObjectを破棄
+            Destroy(maps.back()->getGameObject());
+
+            // プールから削除
+            maps.pop_back();
+        }
+
+        // ロードしてマップルートに登録
+        loadAndRegister(mapPtr);
+//        std::thread createMapThread(&MainGame::loadAndRegister, this, mapPtr);
+//        createMapThread.detach();
+    }
+    else
+    {
+        // 見つかった要素を先頭に持ってくる
+        std::rotate(maps.begin(), it, std::next(it));
+    }
+}
+
+
+void MainGame::loadAndRegister(MapData* map)
+{
+    // ロードする
+    auto mapObj = map->load(u8"resource/map_data.txt");
+
+    // インデクスに応じたローカル座標を設定
+    auto localPos = indexToLocalPos(map->getIndex());
+    mapObj->transform->localPosition = localPos;
+
+    // マップルートを親に設定
+    Transform::SetParent(move(mapObj), mapRoot->transform);
+}
+
+
+void MainGame::registerMapAll()
+{
+    while(registerPool.size() > 0)
+    {
+        registerMtx.lock();
+        Transform::SetParent(move(registerPool.back()), mapRoot->transform);
+        registerPool.pop_back();
+        registerMtx.unlock();
+    }
 }

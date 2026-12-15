@@ -8,7 +8,7 @@
 #include "MainGame.h"
 
 
-unique_ptr<Scene> CreateDefaultScene()
+std::unique_ptr<UniDx::Scene> CreateDefaultScene()
 {
     MainGame::create();
     return MainGame::getInstance()->CreateScene();
